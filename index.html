@@ -718,7 +718,7 @@ function develop(tech){
  if(records[key]>=(tech?2:6)||records[funds]<price)return;
  records[funds]-=price;records[key]++;
  if(!saveCareer()){records[funds]+=price;records[key]--;saveFailed=true;return}
- saveFailed=false;hp=maxHP();score.play('level')
+ saveFailed=false;if(!report)hp=maxHP();score.play('level')
 }
 let saveFailed=false;
 function settleCargo(won){
@@ -1025,6 +1025,24 @@ function titleHangar(){
  art(5,155,792,42);label('机库',196,794,17);coin(244,794,12);label(records.coins,292,794,17,gold);
  if(records.coins>=fee()&&records.core<6||records.plans>=researchCost()&&records.tech<2)dot(345,772,8,'#ff502d',cream)
 }
+function growthReport(age){
+ const loot=report.cargo;
+ const title=saveFailed?'保存失败，请检查本机存储':run.practice?'练习不发奖 · 永久成长保留':kills?'本局带回    星币 +'+loot.coins+'     蓝图 +'+loot.plans:'击毁首架敌机，即可带回星币和蓝图';
+ label(title,240,534,18,gold);
+ for(let i=0;i<2;i++){
+  const x=46+197*i,lv=i?records.tech:records.core,limit=i?2:6;
+  const cost=i?researchCost():fee(),have=i?records.plans:records.coins;
+  const full=lv>=limit,ready=have>=cost,color=i?sky:gold;
+  box(x,557,190,154,14,grad(557,154,i?'#274978':'#674735','#141e37'),ready||full?mint:color,2);
+  label((i?'配件研究':'机体强化')+'  '+lv+'/'+limit,x+95,579,18,color);
+  const target=full?'已全部解锁':i?'下一个 · '+mods[lv?10:4][0]:'耐久 +9  主炮 +2%';
+  label(target,x+95,607,15);
+  bar(x+16,625,158,10,(full?1:Math.min(1,have/cost))*clamp((age-.28)/.8,0,1),color);
+  const unit=i?'蓝图':'星币';
+  label(unit+'  '+have+(full?'':' / '+cost),x+95,653,16,cream);
+  label(full?'已满级':ready?(i?'可解锁新配件':'可升级至 Lv.'+(lv+1)):'还差 '+(cost-have)+' '+unit,x+95,686,17,ready||full?mint:color)
+ }
+}
 function hangar(t){
  night(t);sectionTitle('星猫机库');
  box(79,107,322,47,20,'#112045',sky,2);
@@ -1040,8 +1058,13 @@ function hangar(t){
   label(i?(full?'可在旅途中发现两件稀有配件':'解锁后加入随机配件池'):'每级耐久 +9，主炮伤害 +2%',300,y+121,15,mint);
   button(87,y+153,306,48,full||!can?'gray':i?'blue':'orange',()=>develop(i),full?'已全部完成':(can?(i?'解锁   ':'强化   '):'需要   ')+cost+(i?' 张蓝图':' 星币'),18)
  }
- label(saveFailed?'本机保存失败，请检查存储空间':'击毁敌机后结算，战败也能带回星币和蓝图',240,700,16,saveFailed?'#ff9571':sky);
- button(115,751,250,55,'orange',reset,'返回首页')
+ label(saveFailed?'本机保存失败，请检查存储空间':'永久生效 · 新一局自动继承机体强化和配件池',240,683,16,saveFailed?'#ff9571':sky);
+ label('个人最佳  '+records.distance+' 光年    '+records.kills+' 击毁',240,708,15);
+ label('生涯  '+records.trips+' 次出击   '+records.wins+' 次通关   '+records.totalKills+' 击毁',240,730,15);
+ if(report){
+  button(46,759,176,52,'blue',closeMenu,'返回战报');
+  button(237,759,196,52,'orange',()=>{reset();openRoutes()},'带上强化出发',18)
+ }else button(115,751,250,55,'orange',reset,'返回首页')
 }
 function chooseScreen(t){
  const pathMode=mode==='routes',first=wave===1&&pathMode;
@@ -1857,30 +1880,24 @@ function settlement(){
   [null,'累计金币',run.earned,gold]
  ];
  stats.forEach(([img,title,value,col],i)=>{
-  const x=46+(i%2)*197,y=305+Math.floor(i/2)*78;
-  box(x,y,190,70,13,grad(y,70,'#23334e','#142038'),'#536680',2);
-  if(img===null)coin(x+37,y+36,22);else art(img,x+37,y+36,52);
-  label(title,x+121,y+19,15,'#d1dfef',2);
-  label(number(value),x+121,y+46,23,col,3);
-  if(i===0&&report.newKills)star(x+173,y+16,8,5,gold)
+  const x=46+(i%2)*197,y=303+Math.floor(i/2)*47;
+  box(x,y,190,42,11,grad(y,42,'#23334e','#142038'),'#536680',2);
+  if(img===null)coin(x+23,y+21,14);else art(img,x+23,y+21,35);
+  label(title,x+77,y+21,15,'#d1dfef',2);
+  label(number(value),x+149,y+21,value>=10000?16:19,col,3);
  });
- label('战力 '+number(power())+'    ·    最高连击 '+run.longest+'    ·    补给 '+run.parts+' 件',240,558,16,cream,3);
- const n=report.medals.length;
- report.medals.forEach((item,i)=>{
-  let x=240+(i-(n-1)/2)*128;
-  box(x-61,581,122,34,12,grad(581,34,'#fff199','#eda334'),ink,3);
-  label(item,x,598,16,'#59331b',0);
+ label('战力 '+number(power())+'    ·    最高连击 '+run.longest+'    ·    补给 '+run.parts+' 件',240,460,16,cream,3);
+ report.medals.forEach((name,i)=>{
+  const x=240+(i-(report.medals.length-1)/2)*128;
+  box(x-60,479,120,29,10,grad(479,29,'#fff199','#eda334'),ink,2);
+  label(name,x,494,15,'#59331b',0)
  });
- label(run.practice?'练习成绩不计入个人纪录':'个人最佳   '+records.distance.toLocaleString('en-US')+' 光年   ·   '+records.kills+' 击毁',240,641,16,sky);
- label('生涯  '+records.trips+' 次出击    '+records.wins+' 次通关    '+records.totalKills.toLocaleString('en-US')+' 击毁',240,670,15);
- const loot=report.cargo;
- label(saveFailed?'无法保存，请检查本机存储空间':run.practice?'练习不发放资源':kills?'带回机库     星币 +'+number(loot.coins)+'     蓝图 +'+loot.plans:'击毁首架敌机后即可带回资源',240,698,18,gold);
+ growthReport(a);
  if(a>.48){
-  if(won||run.retired)button(116,726,248,56,'orange',reset,'返回首页');
-  else{
-   button(54,726,177,56,'blue',retry,'本关练习');
-   button(249,726,177,56,'orange',reset,'返回首页')
-  }
+  const practice=!won&&!run.retired;
+  if(practice)button(48,733,116,49,'blue',retry,'本关练习',16);
+  button(practice?173:50,733,practice?111:167,49,'gray',reset,'返回首页',17);
+  button(practice?293:230,733,practice?139:200,49,'orange',()=>openMenu('hangar'),'去机库强化',17)
  }
 }
 function modal(t){
