@@ -963,6 +963,7 @@ function grab(d){
  const cap=run.tide?Math.max(prev,Math.min(45,5+2*wave+Math.floor(squad/4))):45;
  const level=Math.min(cap,Math.max(prev+1,Math.floor(wave*.76)+tier+d.q+1));
  logUpgrade(i,prev,level);
+ if(trait(2))repairHull(6);else if(trait(2,1))starsFrom(ship,2);
  gear[i]={level,q:Math.max(d.q,gear[i].q)};
  hp+=maxHP()-old;
  if(i===1)shield=Math.min(statNow(1),shield+statNow(1)-val(1,prev));
@@ -1030,10 +1031,15 @@ function damage(e,raw,x,y,heavy=false,tint=fireColor.pulse){
   if(run.mods[2])assist.ghost=elapsed+(records.tech>=5?10:7);
   if(kills===1||run.streak%8===0&&run.streak)react(run.streak>=8?1:0);
   else if(kills%11===0)react(0);
+  if(kills%8===0&&trait(8,1))repairHull(10);
   if(run.tide)tideDrop(e);
   else if(e.boss||kills===1||kills===4||e.elite&&run.route===1||rand()*100<statNow(7)+run.mods[7]*4)newDrop(e);
   enemies.splice(enemies.indexOf(e),1);
-  if(!enemies.length)victory()
+  if(!enemies.length)victory();
+  if(enemies.length&&!warp){
+   if(kills%8===0&&trait(8))firework(ship,statNow(0)*2);
+   if(trait(6)&&(tint===fireColor.seeker||tint===fireColor.shell))starsFrom(e,2)
+  }
  }
 }
 function move(dt){
@@ -1061,17 +1067,20 @@ function hurt(multiplier=1,source='敌方弹幕',bullet=null){
   if(shield){ring(ship.x,ship.y,67,sky,.27);spark(ship.x,ship.y,8,sky,126)}
   score.play('block');
   if(!shield){
+   if(trait(0))sweep(ship,96);else if(trait(0,1))starsFrom(ship,3);
    ship.shatter={at:time,x:ship.x,y:ship.y,angle:direction};kick=4
   }
  }
  if(overflow){
   const previousHP=hp;
   hp=Math.max(0,hp-Math.max(1,Math.round(overflow*(1-statNow(5)/100))));
+  if(!hp&&trait(4)&&!run.rescued){hp=1;run.rescued=true;flash=1.5;sweep(ship,125);popup(ship.x,ship.y-76,'紧急弹射',gold)}
   if(run.campaign){
    const loss=previousHP-hp;
    run.damageTaken+=loss;run.wounds[source]=(run.wounds[source]||0)+loss
   }
-  ship.impact={at:time,x:ship.x,y:ship.y,angle:direction,loss:previousHP-hp,before:previousHP/maxHP()};kick=4;score.play('hurt')
+  ship.impact={at:time,x:ship.x,y:ship.y,angle:direction,loss:previousHP-hp,before:previousHP/maxHP()};kick=4;score.play('hurt');
+  if(hp>0&&hp<maxHP()*.3&&trait(4,1)&&!run.rescued){run.rescued=true;repairHull(Math.ceil(maxHP()*.2));sweep(ship,120)}
  }
  calm=0;run.streak=0;
  if(!hp){if(run.campaign)sortieEnd(false);else finish(false)}
@@ -1081,6 +1090,7 @@ function recharge(dt){
  if(calm>=chargeDelay()&&shield<statNow(1)){
   const heal=shield===0?Math.min(maxHP()-hp,flightKit().repair||0):0;
   if(heal>0){hp+=heal;popup(ship.x,ship.y-60,'再生 +'+heal,mint)}
+  if(trait(3))sweep(ship,102);else if(trait(3,1))rocketCd=0;
   shield=statNow(1);ring(ship.x,ship.y,62,sky,.46);score.play('shield')
  }
 }
@@ -1119,18 +1129,82 @@ const installed=primary=>run.mods.reduce((n,l,i)=>n+Number(l>0&&(i<5)===primary)
 const linkFor=i=>links.find(([a,b])=>a===i||b===i);
 const partner=i=>{const pair=linkFor(i);return pair?pair[0]+pair[1]-i:-1};
 let choices=[],face=null,faceTime=0,nextFace=0,assist,shortTrip=true;
-const growthGates=[[1,3,6,8,11,13,16,18,21,23,26,28,31,33,36,38,41,44],[1,5,10,15,21,27,34,40]];
+const growthGates=[[1,3,6,8,11,13,16,18,21,23,26,28,31,33,36,38,41,44,45,46,51,56,61,66],[1,5,7,9,13,17,21,25,30,35,40,45,46,51,56,61]];
 const studies=[
  ['彗星钻头','解锁后加入随机配件池',21],['星核燃料','解锁后加入随机配件池',25],
  ['星弹扩容','彗尾喵星伤害 +25%',24],['线圈超频','雷爪冷却缩短 20%',23],
  ['双猫接力','星云猫队驻留延长 3 秒',12],['冰晶回路','寒冰卫星拦截冷却 −20%',7],
- ['钻头淬炼','彗星钻头伤害 +30%',21],['燃料精炼','星核燃料每级增伤提高至 25%',25]
+ ['钻头淬炼','彗星钻头伤害 +30%',21],['燃料精炼','星核燃料每级增伤提高至 25%',25],
+ ['星火增幅','主动配件伤害 +5%',24],['战术引信','主动配件伤害累计 +10%',23],
+ ['卫星调谐','主动配件伤害累计 +15%',7],['回收核心','解锁击毁联动分支',12],
+ ['聚能晶体','主动配件伤害累计 +20%',21],['共鸣线圈','主动配件伤害累计 +25%',23],
+ ['星核聚变','主动配件伤害累计 +30%',25],['轨道枢纽','解锁周期触发分支',7]
 ];
+// One of two linked abilities per four permanent levels. Old saves use the left path.
+const paths=[
+ ['破盾脉冲','护盾破裂时清除身边敌弹','碎晶反击','护盾破裂时发射三束追踪星光'],
+ ['擦弹充能','擦弹时为护盾充能','擦弹装填','擦弹时提前装填导弹'],
+ ['补给修复','拾取装备时修复少量耐久','补给伏击','拾取装备时发射两束星光'],
+ ['净空护环','自然回盾时清除附近敌弹','回能齐射','自然回盾时立刻装填导弹'],
+ ['紧急弹射','每次出击抵挡一次致命伤','危机重构','首次低于三成血时修复并清弹'],
+ ['首领屏障','首领战每 12 秒清除近身弹','猎王模式','首领战每 8 秒发射追踪星群'],
+ ['星火分裂','导弹击毁后分裂追击其他敌机','拦截弹头','导弹命中时清除附近一颗敌弹'],
+ ['彗尾伴射','每第三轮导弹附带一颗彗星','护航弹幕','每第三轮导弹清除前方敌弹'],
+ ['星光收割','每击毁 8 架敌机发射彗星','残骸回收','每击毁 8 架敌机修复机体'],
+ ['流星矩阵','每 10 秒自动发射双彗星','轨道防御','每 10 秒清弹并补充护盾']
+];
+const trait=(id,right=0)=>growthLevel(id>=6)>=(id>=6?id-5:id+1)*4&&(((records.branches||0)>>id)&1)===right;
+const growthStage=n=>(n>45?'二周目 ':'')+stageId((n-1)%45+1);
+function selectBranch(id,right){
+ if(!trait(id,1-right))return;
+ const prev=records.branches||0;
+ records.branches=prev^(1<<id);
+ saveFailed=!saveCareer();
+ if(saveFailed)records.branches=prev;
+ else score.play('level')
+}
+function sweep(p,r,limit=Infinity){
+ ring(p.x,p.y,r,sky,.32);
+ for(const s of shots){
+  if(s.dmg||s.dead||s.line||dist(p,s)>r)continue;
+  s.dead=true;ring(s.x,s.y,12,mint,.17);
+  if(!--limit)break
+ }
+}
+function starsFrom(p,n){
+ if(!enemies.length)return;
+ for(let j=0;j<n;j++){
+  const target=enemies[j%enemies.length];
+  shots.push({x:p.x+18*(j-(n-1)/2),y:p.y,kind:'pulse',target,dmg:statNow(0)*1.3})
+ }
+ ring(p.x,p.y,28,gold,.24)
+}
+function repairHull(amount){
+ const heal=Math.min(maxHP()-hp,amount);
+ if(heal>0){hp+=heal;popup(ship.x,ship.y-48,'+'+heal,mint,16)}
+}
+function periodicTraits(dt){
+ if(enemies[0].boss&&records.core>=24){
+  run.bossPulse=(run.bossPulse||0)+dt;
+  if(run.bossPulse>=(trait(5)?12:8)){
+   run.bossPulse=0;
+   if(trait(5))sweep(ship,108);else starsFrom(ship,5)
+  }
+ }
+ if(records.tech>=16){
+  run.orbit=(run.orbit||0)+dt;
+  if(run.orbit>=10){
+   run.orbit=0;
+   if(trait(9)){firework(ship,statNow(0)*2);firework(ship,statNow(0)*2)}
+   else{sweep(ship,96);shield=Math.min(statNow(1),shield+10)}
+  }
+ }
+}
 const growthLevel=i=>i?records.tech:records.core;
 const growthGate=i=>growthGates[+i][growthLevel(i)]||Infinity;
-const growthOpen=i=>progressNode()>=growthGate(i);
+const growthOpen=i=>(records.fleet?(records.fleet.clears||0)*45+records.fleet.node:1)>=growthGate(i);
 const fee=(l=records.core)=>50+20*l;
-const researchCost=(l=records.tech)=>[4,9,12,16,20,24,28,32,0][l];
+const researchCost=(l=records.tech)=>[4,9,12,16,20,24,28,32,34,36,38,40,42,44,46,48,0][l];
 const growthReady=i=>growthOpen(i)&&(i?records.plans>=researchCost():records.coins>=fee());
 function develop(tech){
  const price=tech?researchCost():fee(),key=tech?'tech':'core',funds=tech?'plans':'coins';
@@ -1262,7 +1336,8 @@ function companions(dt){
  const m=run.mods,d=statNow(0)*(1+gear[0].level*.023);
  for(let i=0;i<5;i++){
   if(!m[i]||(assist.cd[i]-=dt)>0)continue;
-  const force=d*(1+.45*(m[i]-1));
+  const advanced=Math.max(0,records.tech-8);
+  const force=d*(1+.45*(m[i]-1))*(1+.05*(advanced-Math.floor(advanced/4)));
   if(i===0){
    firework(ship,force*(records.tech>=3?2.4375:1.95));assist.cd[i]=1.62
   }else if(i===1){
@@ -2162,7 +2237,7 @@ function growthDialog(){
  const item=studies[lv],color=tech?sky:gold;
  box(0,0,480,850,0,'#050c23be',null);
  panel(30,170,420,497);
- label(growthDone?(tech?'配件研究完成！':'全队强化成功！'):tech?'解锁新配件':'永久强化全队',240,220,26,color);
+ label(growthDone?(tech?'配件研究完成！':'全队强化成功！'):tech?'配件研究':'永久强化全队',240,220,26,color);
  const t=summaryAge-growthAt;
  for(let j=0;j<10;j++){
   const a=t*1.4+j*pi/5;
@@ -2175,7 +2250,7 @@ function growthDialog(){
  label(tech?'下一局生效':'主炮加成   +'+lv*2+'%  →  +'+(lv+1)*2+'%',240,459,17,mint);
  label(growthDone?'剩余 '+have+' '+unit:'消耗 '+cost+' '+unit+'    余额 '+have+' → '+(have-cost),240,517,18,cream);
  if(growthDone){
-  label('永久保存，下次出击生效',240,552,16,mint);
+  label((lv+1)%4?'永久保存，下次出击生效':'突破！已装配 '+paths[(tech?6:0)+(lv+1)/4-1][0],240,552,16,mint);
   button(112,580,256,49,'green',closeMenu,'返回战报')
  }else{
   label(saveFailed?'保存失败，资源已退回':'永久生效，下一局即可使用',240,552,16,saveFailed?'#ff8a74':sky);
@@ -2203,19 +2278,57 @@ function growthReport(age){
   const unit=i?'蓝图':'星币';
   label(unit+'  '+have+(full?'':' / '+cost),x+95,653,16,cream);
   if(!ready||full){
-   label(full?'已满级':!growthOpen(i)?'主线 '+stageId(growthGate(i))+' 开放':'还差 '+(cost-have)+' '+unit,x+95,686,17,full?mint:color);
+   label(full?'已满级':!growthOpen(i)?'主线 '+growthStage(growthGate(i))+' 开放':'还差 '+(cost-have)+' '+unit,x+95,686,17,full?mint:color);
    continue
   }
   const pulse=.5+.5*Math.sin(age*5);
   c.save();c.shadowColor=color;c.shadowBlur=6+pulse*9;
   box(x+8,668,174,36,12,grad(668,36,...(i?themes.blue:themes.orange)),cream,2);c.restore();
   arrow(x+30,688-pulse*5,true);
-  label(i?'解锁新配件':'升级至 Lv.'+(lv+1),x+106,686,18,cream,3);
+  label(i?'配件研究':'升级至 Lv.'+(lv+1),x+106,686,18,cream,3);
   star(x+172,670,6+pulse*5,4,'white');
   if(age>.48)hit(x,557,190,154,()=>{growthChoice=i;growthDone=false;growthAt=summaryAge;openMenu('growth')})
  }
 }
+let traitPage=-1,traitIndex=0;
+function viewBranches(i,index=Math.floor(growthLevel(i)/4)){
+ traitPage=i;traitIndex=clamp(index,0,i?3:5)
+}
+function branchView(t){
+ const i=traitPage,n=i?4:6,rank=4*(traitIndex+1),id=(i?6:0)+traitIndex;
+ const lv=growthLevel(i),open=lv>=rank,options=paths[id],gate=growthGates[i][rank-1];
+ night(t);sectionTitle('突破路线');
+ for(let j=0;j<2;j++)button(39+j*207,107,195,49,j===i?'orange':'blue',()=>viewBranches(j),j?'配件研究':'机体强化');
+ label('当前 Lv.'+lv+' / '+n*4+'   ·   每 4 级解锁一组能力',240,190,18,sky);
+ const step=360/(n-1);
+ path([60,249,420,249],null,'#426083',7);
+ for(let j=0;j<n;j++){
+  const x=60+j*step,done=lv>=4*(j+1),sel=j===traitIndex;
+  if(j&&done)path([x-step+32,249,x-25,249],null,mint,5);
+  if(sel)dot(x,249,31,null,gold,3);
+  dot(x,249,24,done?'#176965':'#192a46',done?mint:'#557598',3);
+  label(4*(j+1),x,250,19,sel?gold:cream,2);
+  hit(x-32,216,64,66,()=>traitIndex=j)
+ }
+ label('Lv.'+rank+'  ·  '+(open?'已突破，点击卡片可免费切换':growthStage(gate)+' 开放研发'),240,311,18,open?mint:gold);
+ path([240,340,240,356,134,356,134,380,134,356,346,356,346,380],null,sky,3);
+ for(let j=0;j<2;j++){
+  const x=32+j*212,sel=trait(id,j),col=sel?mint:j?gold:sky;
+  box(x,377,204,259,19,grad(377,259,sel?'#216464':'#25416b','#101b39'),col,sel?3:2);
+  dot(x+102,438,42,'#0c1c37',col,2);
+  art([[7,23],[13,24],[12,21],[7,25],[11,12],[7,23],[24,7],[25,11],[21,12],[23,7]][id][j],x+102,438+Math.sin(t*3)*3,67);
+  label(options[2*j],x+102,505,22,col);
+  const detail=options[2*j+1],cut=[[5,5],[3,3],[6,6],[6,6],[5,7],[9,8],[5,5],[6,6],[7,7],[6,6]][id][j];
+  label(detail.slice(0,cut),x+102,540,16);
+  label(detail.slice(cut),x+102,563,16);
+  label(sel?'◆ 已装配':open?'点击切换':j?'备选能力':'默认能力',x+102,604,17,sel?mint:open?gold:'#abccef');
+  if(open)hit(x,377,204,259,()=>selectBranch(id,j))
+ }
+ label(saveFailed?'保存失败，已恢复原分支':open?'本组二选一，其他等级的能力同时生效':'还差 '+(rank-lv)+' 级突破，解锁后默认装配左侧能力',240,682,16,sky);
+ button(99,748,282,54,'orange',()=>traitPage=-1,'返回强化')
+}
 function hangar(t){
+ if(traitPage>=0)return branchView(t);
  night(t);sectionTitle('强化与研究');
  box(79,107,322,47,20,'#112045',sky,2);
  coin(112,131,13);label('星币  '+records.coins,171,130,18,gold);
@@ -2228,9 +2341,10 @@ function hangar(t){
   label((i?'配件研究':'全队强化')+'  '+lv+'/'+growthGates[i].length,299,y+54,22,i?sky:gold);
   label(i?(full?'配件研究完成':'下一项 · '+studies[lv][0]):'耐久 +'+lv*9+'   主炮 +'+lv*2+'%',300,y+92,16);
   label(i?(full?'已解锁全部配件强化':studies[lv][1]):'每级耐久 +9，主炮伤害 +2%',300,y+121,15,mint);
-  button(87,y+153,306,48,full||!can?'gray':i?'blue':'orange',()=>develop(i),full?'已全部完成':!growthOpen(i)?'主线 '+stageId(growthGate(i))+' 开放下一阶':(can?(i?'解锁   ':'强化   '):'需要   ')+cost+(i?' 张蓝图':' 星币'),18)
+  button(48,y+153,121,48,'blue',()=>viewBranches(i),'突破路线',17);
+  button(177,y+153,253,48,full||!can?'gray':i?'blue':'orange',()=>{develop(i);if(growthLevel(i)>lv&&(lv+1)%4===0)viewBranches(i,(lv+1)/4-1)},full?'已全部完成':!growthOpen(i)?'主线 '+growthStage(growthGate(i))+' 开放':(can?(i?'解锁   ':'强化   '):'需要   ')+cost+(i?' 张蓝图':' 星币'),18)
  }
- label(saveFailed?'本机保存失败，请检查存储空间':'所有战机永久共享强化，换机后依然生效',240,683,16,saveFailed?'#ff9571':sky);
+ label(saveFailed?'本机保存失败，请检查存储空间':'每 4 级解锁新能力  ·  在突破路线中切换',240,683,16,saveFailed?'#ff9571':sky);
  label('个人最佳  '+records.distance+' 光年    '+records.kills+' 击毁',240,708,15);
  label('生涯  '+records.trips+' 次出击   '+records.wins+' 次通关   '+records.totalKills+' 击毁',240,730,15);
  if(report){
@@ -2553,9 +2667,15 @@ function missile(){
   shots.push({x:ship.x,y:ship.y-16,a,age:0,kind:'shell',dmg:dmg*1.54,vx:550*Math.cos(a),vy:550*Math.sin(a)})
   effect('flare',ship.x,ship.y-16,.14,{r:31,color:fireColor.shell})
  }
+ run.salvos=(run.salvos||0)+1;
+ if(run.salvos%3===0){
+  if(trait(7))firework(ship,statNow(0)*1.8);
+  else if(trait(7,1))sweep({x:ship.x,y:ship.y-84},68)
+ }
  score.play('rocket')
 }
 function blast(s){
+ if(trait(6,1))sweep(s,60,1);
  const r=91+gear[3].level;
  ring(s.x,s.y,r,'#ff7121',.42);ring(s.x,s.y,r*.7,gold,.32);
  effect('flare',s.x,s.y,.3,{r:r*.92,color:'#ff8233'});score.play('boom');
@@ -2575,6 +2695,7 @@ function hostileContact(s){
   s.passed=true;
   if(s.near.r===r&&flash<=0&&d>=r+15&&elapsed>=(run.grazeReady||0)){
    run.grazeReady=elapsed+.48;
+   if(trait(1))shield=Math.min(statNow(1),shield+3);else if(trait(1,1))rocketCd-=.4;
    effect('graze',s.near.x,s.near.y,.32,{vy:-34});
    score.play('graze')
   }
@@ -2609,6 +2730,7 @@ function projectile(s,dt){
   const radius=e.size*.28+dt*speed;
   if(d2<radius*radius){
    s.dead=true;damage(e,s.dmg,s.x,s.y,track,fireColor[s.kind]);
+   if(track&&trait(6,1))sweep(s,60,1);
    if(track)ring(s.x,s.y,37,fireColor.shell,.31);
    return
   }
@@ -2741,7 +2863,7 @@ function step(dt){
   tideAdvance(dt);
   if(mode!=='play'||run.launch||warp)return
  }
- move(dt);fleetStrike(dt);
+ move(dt);periodicTraits(dt);fleetStrike(dt);
  if(mode!=='play')return;
  if(auto&&elapsed>nextAuto)autoStep();
  for(let e of enemies)enemyFire(e,dt);
