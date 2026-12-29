@@ -350,9 +350,7 @@ function combatProfile(){
  const boss=run.side?1.62*r.hp:run.campaign?cfg.body*r.bossHP:casual?cfg.boss[sector]:cfg.boss;
  const base=2.60*(106+wave*32+wave*wave*.69);
  const main=run.campaign&&!run.side;
- const endurance=main?[1,2.65,2.65,3.1,3.5,3.6,3.7,3.8,3.9][sector]:1;
- const armor=main?[1,1.4,1.4,2.2,1.65,1.8,1.65,1.7,1.8][sector]:1;
- return {body:base*body*endurance*(main&&wave===29?.82:1),boss:base*boss*armor,damage:(main&&sector?[1,1,.96,.95,.87,.87,.83,.81,.8][sector]:1)*(main&&stage===4&&sector>=4?.68:1)*(9+wave*1.12)*.62*r.hit*cfg.damage*strength*pressure*(casual&&sector===2?.81:1),
+ return {body:base*body,boss:base*boss,damage:(main&&sector?[1,1,.96,.95,.87,.87,.83,.81,.8][sector]:1)*(main&&stage===4&&sector>=4?.68:1)*(9+wave*1.12)*.62*r.hit*cfg.damage*strength*pressure*(casual&&sector===2?.81:1),
   tempo:r.tempo*Math.sqrt(pressure)*(run.side?.9:1+.025*stage),speed:r.speed+(pattern===7?18:0),lead:1.48-.032*sector}
 }
 let profile;
@@ -433,7 +431,7 @@ function onRoute(team){
 </script>
 <script>
 'use strict';
-// Only the first campaign sector uses this director. Each slash separates timed reinforcements.
+// Campaign encounters use eight groups. Each slash separates timed reinforcements.
 // f: fry, s: sprinter, g: gunner, c: controller, a: armour, t: cargo, e: elite, b: boss.
 const tideRoles={
  f:{type:1,size:58,mass:.42,pace:1.15,first:3.1,period:5.5},
@@ -461,21 +459,54 @@ const tideStages=[
 ];
 const tideWeights=[[1,2,1,4,1,3,2,5],[1,2,3,2,3,4,2,5]];
 const tideNames=['平行编队','雁阵突进','横向扫荡','两翼夹击','重甲护卫'];
+// Fixed reference firepower per node. The boss column excludes its armour.
+const campaignPace=[
+ null,
+ {names:['黑爪前哨','夜航夹击','私掠货队','海盗壁垒','幻影旗舰'],dps:[1820,2110,2460,2820,3250],core:2820,duel:62,flank:'sfs/gs/ss',heavy:'asa/gc/es',order:[3,2,0]},
+ {names:['候鸟航路','逆风雁阵','云间补给','金翎护卫','风暴之眼'],dps:[4500,5060,5880,6780,6900],core:5630,duel:72,flank:'sss/fff/ggg',heavy:'ggg/sss/fef',order:[1,0,1]},
+ {names:['熔岩隘口','赤甲突击','矿脉争夺','甲虫重阵','熔角巢穴'],dps:[7890,8700,9700,10750,11100],core:7930,duel:80,flank:'aff/sa/fgf',heavy:'aca/aa/ge',order:[4,2,3]},
+ {names:['蜂群侦察','针翼交锋','蜜晶运输','蜂巢禁卫','女皇密室'],dps:[12200,13100,13600,14400,14400],core:9960,duel:88,flank:'ssf/ss/sfs',heavy:'scs/ss/ses',order:[2,3,1]},
+ {names:['浮冰窄道','寒潮穿梭','冰晶采集','霜冻屏障','极寒深处'],dps:[14400,14600,14900,15400,15400],core:10900,duel:90,flank:'gfg/fs/gg',heavy:'gcg/sa/ce',order:[2,0,4]},
+ {names:['荆棘边境','花种伏击','孢子运输','藤蔓封锁','花冠禁区'],dps:[15100,15300,15500,16100,16000],core:11800,duel:96,flank:'fcf/ff/sg',heavy:'cag/fg/efc',order:[0,4,2]},
+ {names:['暮光航线','夜翼合围','暗影走私','蝠群猎场','永夜核心'],dps:[16000,16200,16500,16900,17000],core:12000,duel:100,flank:'sfs/gs/ss',heavy:'sgs/ac/ses',order:[3,1,3]},
+ {names:['龙脊关口','星铠突围','天渊补给','龙族近卫','天渊决战'],dps:[16900,17200,17500,17800,18100],core:13200,duel:120,flank:'sgs/ag/ss',heavy:'aca/sg/aea',order:[4,1,2]}
+];
+function stagePace(index,node){
+ if(!index)return tideStages[node];
+ const cfg=campaignPace[index];
+ return {name:cfg.names[node],seconds:node===4?170+cfg.duel:175+index*6+[0,14,7,33][node]}
+}
+function regionalScripts(cfg){
+ const f=cfg.flank,h=cfg.heavy;
+ return [
+ ['ff/fff/ff',f,'fff/fsf/ff','gcf/sg/ag','ftf/fff/ff',f,'fgf/sf/gg',h],
+ ['fsf/ff/sf',f,'fff/ff/fff','scs/gf/as','tff/ff/ff','gs/ssg/sg',f,h],
+ ['ftf/ff/fff','sgf/ftf/gg','fff/sf/tf',h,'tff/ff/fff',f,'gs/ftf/sg','get/sa/gc'],
+ ['aff/ff/ff',f,'ff/fff/fs',h,'ftf/ff/fff','ags/sa/cg','fgf/ss/fg','aea/sg/ac'],
+ ['fff/ff/fsf',f,'gca/ss/ag','ftf/ff/gs','sgs/ga/sc',h,'ftf/fff/ff','b']
+ ][stage];
+}
 function planTide(){
- const cfg=tideStages[stage],final=stage===4;
- const durations=final?[17,20,25,20,25,30,20,48]:[15,20,14,29,14,24,18,31];
- const weights=tideWeights[+final];
- run.tide={groupTime:0,round:0,history:[],cargo:0,escaped:0};
- return cfg.groups.map((script,i)=>{
-  const weight=weights[i],boss=script==='b';
-  const seconds=durations[i]*(final?1.08:(cfg.seconds-5)/165);
+ const cfg=campaignPace[sector],final=stage===4,meta=stagePace(sector,stage);
+ const scripts=sector?regionalScripts(cfg):meta.groups;
+ const durations=final?(sector?[16,18,25,18,24,30,18,0]:[17,20,25,20,25,30,20,48]):[15,20,14,29,14,24,18,31];
+ const scale=final?(sector?1:1.08):(meta.seconds-(sector?6:5))/165;
+ const arrivals=sector?[0,.29,.6]:[0,.26,.56];
+ run.tide={groupTime:0,round:0,history:[],cargo:0,escaped:0,
+  overload:sector?Math.round(cfg.duel*1.65):tideBudget.overload,
+  escape:sector?Math.round(cfg.duel*2):tideBudget.escape};
+ return scripts.map((script,i)=>{
+  const weight=tideWeights[+final][i],boss=script==='b';
+  const seconds=sector&&boss?cfg.duel:durations[i]*scale;
   const batches=script.split('/').map((pack,j)=>{
    const mix=pack.split('');
-   if(!boss&&j===1&&weight>=2)mix[mix.length-1]=['s','a','g','c','s'][run.port];
-   return {at:seconds*[0,.26,.56][j],mix,layout:(i+stage+2*j+run.port)%5}
+   if(!boss&&j===1&&weight>=2&&sector!==2)mix[mix.length-1]=['s','a','g','c','s'][run.port];
+   const layout=sector&&j===0&&weight>=2?cfg.order[(i+stage)%3]:(i+stage+2*j+run.port+sector)%5;
+   return {at:seconds*arrivals[j],mix,layout}
   });
   const mass=batches.reduce((sum,p)=>sum+p.mix.reduce((n,r)=>n+tideRoles[r].mass,0),0);
-  return {batches,weight,seconds,boss,unitHP:cfg.dps[i]*seconds*[1,.92,.85,.8,.78][stage]/mass}
+  const rate=sector?(boss?cfg.core:cfg.dps[stage]):meta.dps[i]*[1,.92,.85,.8,.78][stage];
+  return {batches,weight,seconds,boss,unitHP:rate*seconds/mass}
  })
 }
 function tideBatch(){
@@ -488,17 +519,23 @@ function tideBatch(){
   const e={role,escort,type:r.type,i,count:total,layout:p.layout,lane,rank:d.round,
    x:240+lane*98,y:120,bx:240,by:190,age:0,entry:true,blink:0,turn:0,warning:0,angry:false,
    boss:role==='b',elite:role==='e',size:r.size,max,hp:max,cool:r.first||1.28};
-  if(e.boss){e.plate=e.cap=Math.round(max*.36);e.nextCast=2}
+  if(e.boss){e.type=currentBoss(wave);e.plate=e.cap=Math.round(max*(sector ? .5 : .36));e.nextCast=2}
   enemies.push(e)
  });
  d.peak=Math.max(d.peak,enemies.length)
 }
 function tideGroup(){
  const d=run.tide;
- d.group=reserve.shift();d.round=0;d.groupTime=0;d.drops=0;d.peak=0;
+ d.group=reserve.shift();d.round=0;d.groupTime=0;d.drops=0;d.peak=0;d.lockIndex=0;
  squad++;profile=combatProfile();enemies=[];shots=[];teamMax=1;
  const group=d.group;
- profile.damage*=group.boss ? .91 : [.75,.86,.94,.99,1][stage];
+ if(sector){
+  profile.damage*=group.boss ? .82 : [0,.82,.71,.65,.62,.59,.59,.6,.61][sector]*(.79+group.weight*.06);
+  if(!group.boss){
+   run.nextMark=group.weight===1?5:group.weight>=4?3.8:6;
+   run.mark=null
+  }
+ }else profile.damage*=group.boss ? .91 : [.75,.86,.94,.99,1][stage];
  profile.speed*=.8+.055*group.weight;
  if(squad===5||stage===4&&squad===7){
   const heal=Math.min(maxHP()-hp,statNow(6)+Math.ceil(maxHP()*.22));
@@ -509,7 +546,7 @@ function tideGroup(){
  }else if(squad>1){
   const cargo=group.batches.some(p=>p.mix.includes('t'));
   tell(cargo?'拦截运输机':group.weight===5?'精英压阵':tideNames[group.batches[0].layout],
-   cargo?5:group.weight===5?2:1,cargo?gold:sky,cargo?'击毁金色货舱获得额外装备':'第 '+squad+' 组  ·  '+tideStages[stage].name)
+   cargo?5:group.weight===5?2:1,cargo?gold:sky,cargo?'击毁金色货舱获得额外装备':'第 '+squad+' 组  ·  '+stagePace(sector,stage).name)
  }
  tideBatch()
 }
@@ -522,6 +559,9 @@ function tidePose(e){
   case 2:x=240+Math.sin(t*1.32)*95+i*67;y=171+e.i*27;break;
   case 3:x=240+(i?Math.sign(i)*(129+55*Math.cos(t*2)):36*Math.sin(t));y=201+35*Math.cos(t+e.i);break;
   case 4:x+=Math.sin(t)*45;y=i===0?156:229;break
+ }
+ if(sector===2&&!e.escort&&e.role!=='t'){
+  [x,y]=flockPose(e,e.age*.96+e.rank);e.x=x;e.y=y+(e.rank===2?22:0)-220*Math.max(0,1-e.age/.54)**2;return
  }
  if(e.escort){x=240+89*Math.sin(.7*e.age)+e.escort*104;y=237}
  if(e.role==='t'){x=240+89*Math.sin(t);y=179;if(e.age>9)x+=410*(e.age-9)}
@@ -541,12 +581,17 @@ function tideFire(e,dt){
   shots.push({x:e.x,y:e.y+15,type:e.type,kind,age:0,vx,vy:v*Math.sin(a),base:vx,side:a>aim?1:-1});
   run.tide.ammo++
  };
+ if(sector===2&&e.role!=='e'){
+  const a=pi/2+.22*Math.sin(e.turn+e.rank);
+  if(e.role!=='f'||e.turn%2)shoot(e.role==='s'?'dart':'wave',e.i===1&&e.turn%2===0?aim:a,speed*.83);
+  return
+ }
  switch(e.role){
   case 'f':if(e.i===0)shoot('orb',aim,.78*speed);break;
-  case 's':shoot('dart',aim,1.15*speed);break;
+  case 's':shoot(sector===7?'wave':'dart',aim,1.15*speed);break;
   case 'g':shoot('wave',aim,speed);break;
   case 'c':
-   if(e.turn%2)shoot('orb',aim,speed);
+   if(e.turn%2)shoot(sector===6?'puff':'orb',aim,speed);
    else for(const offset of [-.38,.38])shoot('mine',aim+offset,70);
    break;
   case 'a':case 'e':
@@ -564,8 +609,8 @@ function tideAdvance(dt){
  d.ammo=shots.reduce((n,s)=>n+Number(!s.dmg&&!s.dead),0);
  if(d.group.boss){
   const e=enemies[0];
-  if(d.groupTime>=tideBudget.escape){d.timeout=true;sortieEnd(false);return}
-  if(!e.overload&&d.groupTime>=tideBudget.overload){
+  if(d.groupTime>=d.escape){d.timeout=true;sortieEnd(false);return}
+  if(!e.overload&&d.groupTime>=d.overload){
    e.overload=true;e.plate=0;profile.tempo*=1.18;
    tell('首领过载',11,gold,'集中攻击！核心伤害翻倍')
   }
@@ -745,7 +790,7 @@ function spawn(){
  shots=[];cd=.05;timer=0;rocketCd=.77;
  sector=sectorOf(wave);stage=(wave-1)%5;
  pattern=stage===4?4:[0,1,2,3,5,6,7][(sector*3+stage)%7];
- reserve=run.campaign&&!run.side&&sector===0?planTide():run.campaign||shortTrip?regionalFleet():makeFleet();squads=reserve.length;squad=0;
+ reserve=run.campaign&&!run.side?planTide():run.campaign||shortTrip?regionalFleet():makeFleet();squads=reserve.length;squad=0;
  resetAssist();
  checkpoint={run:{...run,mods:[...run.mods]},gun,rocket,gear:gear.map(g=>({...g})),money,tier,kills,pods:pods?.map(p=>p&&({...p})),shown:[...shown],bag:[...bag]};
  if(document.body){
@@ -915,7 +960,7 @@ function newDrop(e){
 function grab(d){
  const i=d.i,prev=gear[i].level,before=power(),old=maxHP();
  run.crates++;
- const cap=run.tide?Math.max(prev,5+2*wave+Math.floor(squad/4)):45;
+ const cap=run.tide?Math.max(prev,Math.min(45,5+2*wave+Math.floor(squad/4))):45;
  const level=Math.min(cap,Math.max(prev+1,Math.floor(wave*.76)+tier+d.q+1));
  logUpgrade(i,prev,level);
  gear[i]={level,q:Math.max(d.q,gear[i].q)};
@@ -1394,7 +1439,7 @@ function startSortie(id,side=false,event=0){
  run.friends=systemLevel(3)+Number(id===2)+Number(event===2);
  hp=maxHP();shield=statNow(1);mode='play';setTitleBackdrop(false);spawn();beginLaunch();
  if(run.reinforce)tell('母舰支援  ×'+run.reinforce,7,mint,'本场减伤 '+run.reinforce*10+'%   火力 +'+run.reinforce*10+'%');
- else if(run.tide&&id===4)tell('突破七组护卫',11,gold,'整备后迎战章鱼领主');
+ else if(run.tide&&id===4)tell('突破七组护卫',11,gold,'整备后迎战'+regions[sector].boss);
  else if(!side&&id===4)tell('首领装甲已锁定',11,gold,'击破金色护甲，暴露核心');
  else tell(ports[id][0],ports[id][2],sky,ports[id][3])
 }
@@ -1861,7 +1906,7 @@ function chartView(t,b){
  const side=mode==='raid',boss=!side&&missionType(b.node)===4;
  sectionTitle(side?'资源副本':'主线出击');
  const i=Math.floor((b.node-1)/5),j=missionType(b.node);
- label(side?'本航段剩余 '+(2-b.side)+' 次  ·  胜利才扣次数':i===0?(i+1)+'-'+(j+1)+'  '+tideStages[j].name+'  ·  约 '+durationText(tideStages[j].seconds):sectors[i]+'   '+(i+1)+'-'+(j+1)+'   /   第 '+(b.clears+1)+' 轮',240,119,18,sky);
+ label(side?'本航段剩余 '+(2-b.side)+' 次  ·  胜利才扣次数':(i+1)+'-'+(j+1)+'  '+stagePace(i,j).name+'  ·  约 '+durationText(stagePace(i,j).seconds),240,119,18,sky);
  label(side?'补充改造材料，不推进主线':boss?'本域最后一战  ·  '+regions[i].boss:'两条航线任选一条，获胜就能前进',240,157,17,cream);
  const list=side?[0,1]:branches(b.node);
  for(let k=0;k<list.length;k++){
@@ -1885,6 +1930,14 @@ function chartView(t,b){
   hit(x-w/2,y,w,252,launch)
  }
  fighter(240,669+Math.sin(t*3)*4,97);
+ if(!side){
+  const weights=tideWeights[+boss];
+  label('八组强度',240,551,15,sky,3);
+  for(let k=0;k<8;k++){
+   const w=weights[k],h=6+w*5;
+   box(95+37*k,603-h,31,h,4,w>=4?'#ff996b':w>=2?gold:sky,ink,1.5)
+  }
+ }
  label(side?'8 波拦截 + 首领战  ·  中途两次维修':boss?(counters[i]||'击破金色护甲后，核心多承受 30% 伤害'):'拖动战机躲避攻击  ·  自动开火和换装',240,735,16,cream);
  button(131,766,218,46,'gray',()=>portScreen('base'),'返回母舰',17)
 }
@@ -1942,7 +1995,7 @@ function debriefView(t,b){
  if(l.unlock>0)nextTip='获得新战机  ·  '+airframes[l.unlock].name;
  label(nextTip,240,562,16,mint);
  if(!retry&&l.unlock>0&&b.node===6)label('同步开放  ·  僚机船坞 Lv.1',240,589,15,sky,1);
- if(retry&&!boss&&l.mainLoss.startsWith('编队锁定'))label('飞出红圈可回盾，连续被锁定命中会增伤',240,589,15,sky,1);
+ if(retry&&!boss&&l.mainLoss.startsWith('编队锁定'))label('离开红区可回盾，连续被锁定命中会增伤',240,589,15,sky,1);
  if(retry&&boss)label(counters[sectorOf(l.n)]||regions[sectorOf(l.n)].tip,240,585,14,cream,1);
  button(32,654,195,58,'blue',()=>portScreen('base'),'返回母舰',18);
  if(l.unlock>0)button(248,654,198,58,'orange',()=>openFleet(b,l.unlock),'查看新战机',19);
@@ -2619,23 +2672,41 @@ function tick(dt){
  }else step(dt)
 }
 // Lock once at telegraph start. The footprint never follows the player.
+// Lock a readable path before firing. Light groups are recovery windows.
+function sectorLock(){
+ const x=ship.x,y=ship.y,sign=x<240?1:-1;
+ const circle=(x,y,r)=>({x,y,r}),lane=(x,r)=>({left:x-r,right:x+r});
+ const w=run.tide.group.weight;
+ const special=w>=3&&run.tide.lockIndex++%2===0;
+ if(special)switch(sector){
+  case 1:return [lane(x,45),lane(x+sign*172,39)];
+  case 2:return strikes({type:7,angry:false});
+  case 3:return [lane(x,76)];
+  case 4:return [circle(x,y,58),circle(x+sign*121,y-64,47),circle(x+sign*121,y+64,47)];
+  case 5:return [{y,half:34}];
+  case 6:return [circle(x,y,68),circle(x+sign*181,393,55)];
+  case 7:return [lane(x,42),lane(480-x,42)];
+  case 8:return strikes({type:9,angry:false})
+ }
+ return [circle(x,y,60+3*sector)]
+}
 function fleetStrike(dt){
  if(!run.campaign||run.side||enemies[0].boss||wave===1&&squad<4)return;
+ if(sector&&run.tide.group.weight===1)return;
  const s=run.mark;
  if(!s){
   run.nextMark=(run.nextMark==null?6:run.nextMark)-dt;
   if(run.nextMark<=0){
-   const lead=1.55-.055*sector;
-   run.mark={lead,remaining:lead,zones:[{x:ship.x,y:ship.y,r:60+3*sector}]}
+   const lead=sector?1.74-.045*sector:1.55;
+   run.mark={lead,remaining:lead,x:ship.x,y:ship.y,zones:sectorLock()}
   }
   return
  }
  s.remaining-=dt;
  if(!s.fired&&s.remaining<=0){
   s.fired=true;
-  const z=s.zones[0];
-  ring(z.x,z.y,z.r,'#ff9952',.32);
-  if(covered(z,ship)){
+  for(const z of s.zones)if(z.r)ring(z.x,z.y,z.r,'#ff9952',.32);
+  if(s.zones.some(z=>covered(z,ship))){
    const chain=run.markHits||0;
    run.markHits=Math.min(3,chain+1);
    hurt((sector?3.25:wave===1?2.5:3.65)+(wave===1?0:chain*1.4),'编队锁定')
@@ -2898,7 +2969,7 @@ function hud(){
  label(currentDistance()+' 光年',371,100,15,sky);
  if(enemies[0]?.boss&&!run.launch){
   const e=enemies[0];
-  const status=e.overload?'  ·  撤离倒计时 '+Math.ceil(tideBudget.escape-run.tide.groupTime)+' 秒':e.weakUntil>e.age?'  ·  破绽 +60%  '+(e.weakUntil-e.age).toFixed(1)+' 秒':e.plate?(e.age>=16?'  ·  重甲连射':'  ·  '+Math.ceil(16-e.age)+' 秒后重甲连射'):run.campaign?'  ·  核心暴露 +30%':'';
+  const status=e.overload?'  ·  撤离倒计时 '+Math.ceil(run.tide.escape-run.tide.groupTime)+' 秒':e.weakUntil>e.age?'  ·  破绽 +60%  '+(e.weakUntil-e.age).toFixed(1)+' 秒':e.plate?(e.age>=16?'  ·  重甲连射':'  ·  '+Math.ceil(16-e.age)+' 秒后重甲连射'):run.campaign?'  ·  核心暴露 +30%':'';
   label(regions[sector].boss+'  '+['Ⅰ','Ⅱ','Ⅲ'][phaseOf(e)]+status,240,133,16,e.plate?gold:'#ffbd7c')
  }
 }
@@ -3505,7 +3576,7 @@ function field(){
  if(run.mark){
   dangerView({cast:run.mark});
   if(wave>1&&run.markHits){
-   const z=run.mark.zones[0];
+   const z=run.mark;
    for(let n=0;n<run.markHits;n++)star(z.x+(n-(run.markHits-1)/2)*19,z.y-39,9,4,gold,ink)
   }
  }
