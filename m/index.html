@@ -1048,20 +1048,20 @@ function move(dt){
  ship.x+=k*dx;ship.y+=k*dy;
  ship.bank+=(clamp(k*dx/Math.max(.001,v),-1,1)-ship.bank)*Math.min(1,dt*10)
 }
-function hurt(multiplier=1,source='敌方弹幕'){
+function hurt(multiplier=1,source='敌方弹幕',bullet=null){
  if(flash>0)return;
  const raw=Math.round(multiplier*(1-(run.reinforce||0)*.1)*profile.damage*(1-run.mods[6]*.08));
  const overflow=shield>0?Math.ceil(Math.max(0,raw-shield)*.5):raw;
  if(overflow)react(2);
+ const direction=bullet?Math.atan2(bullet.y-ship.y,bullet.x-ship.x):-pi/2;
  flash=.38;
  if(shield>0){
   if(run.campaign)run.absorbed+=Math.min(shield,raw);
   shield=Math.max(0,shield-raw);
-  ring(ship.x,ship.y,67,sky,.27);spark(ship.x,ship.y,8,sky,126);
+  if(shield){ring(ship.x,ship.y,67,sky,.27);spark(ship.x,ship.y,8,sky,126)}
   score.play('block');
   if(!shield){
-   ring(ship.x,ship.y,90,sky,.42);spark(ship.x,ship.y,18,sky,210);
-   popup(ship.x,ship.y-56,'破盾',gold,19);kick=4
+   ship.shatter={at:time,x:ship.x,y:ship.y,angle:direction};kick=4
   }
  }
  if(overflow){
@@ -1071,7 +1071,7 @@ function hurt(multiplier=1,source='敌方弹幕'){
    const loss=previousHP-hp;
    run.damageTaken+=loss;run.wounds[source]=(run.wounds[source]||0)+loss
   }
-  spark(ship.x,ship.y,10,'#ff9274',170);ring(ship.x,ship.y,54,'#ff7362',.25);kick=4;score.play('hurt')
+  ship.impact={at:time,x:ship.x,y:ship.y,angle:direction,loss:previousHP-hp,before:previousHP/maxHP()};kick=4;score.play('hurt')
  }
  calm=0;run.streak=0;
  if(!hp){if(run.campaign)sortieEnd(false);else finish(false)}
@@ -2566,7 +2566,7 @@ function blast(s){
 function hostileContact(s){
  const r=shield>0?40:24,d=dist(s,ship);
  if(d<r){
-  s.dead=true;hurt(1.28,s.source||threatNames[s.kind]||'敌方弹幕');return true
+  s.dead=true;hurt(1.28,s.source||threatNames[s.kind]||'敌方弹幕',s);return true
  }
  if(s.passed)return false;
  if(d<r+15&&flash<=0){
@@ -2644,6 +2644,8 @@ function projectile(s,dt){
 }
 function updateFX(dt){
  cashFlash-=dt;kick=Math.max(0,kick-34*dt);recoil=Math.max(0,recoil-dt);flash-=dt;
+ if(ship.shatter&&time-ship.shatter.at>=.51)ship.shatter=null;
+ if(ship.impact&&time-ship.impact.at>=.52)ship.impact=null;
  if(notice)notice.life-=dt;
  for(const p of fx){
   if(p.delay>0){p.delay-=dt;continue}
@@ -2954,6 +2956,11 @@ function hud(){
  box(32,17,191,55,16,'#192335ec',ink,3);
  label('战力  '+power(),146,32,18,bonusAge<1.5?mint:gold);
  bar(85,45,125,10,hp/maxHP(),mint);bar(85,58,125,8,shield/statNow(1),sky);
+ if(ship.impact){
+  const start=hp/maxHP(),fade=clamp((.52-time+ship.impact.at)*3.5,0,1);
+  const width=(ship.impact.before-start)*121*fade;
+  if(width>0){c.fillStyle='#ff7257';c.fillRect(87+121*start,47,width,6)}
+ }
  if(!shield)path([86,62,86+122*clamp(calm/chargeDelay(),0,1),62],null,'#ffa86b',2);
  if(bonusAge<1.35)label('+'+bonus.amount,206,24-bonusAge*10,17,mint);
  pilot();
@@ -3415,6 +3422,66 @@ function fighter(x,y,width,tilt=0,frame=run.campaign?equipped(fleetSave()):0){
  c.beginPath();c.moveTo(-13,-8);c.quadraticCurveTo(-9,-13,-4,-12);paint(null,'#fff3ae',1.5);
  c.restore()
 }
+// Shards stay at the impact site. The player and collision circle keep moving.
+function shieldShards(p){
+ const t=(time-p.at)/.51;
+ if(t<0||t>=1)return;
+ const u=clamp((t-.1)/.9,0,1),spread=u*(2-u);
+ c.save();c.translate(p.x,p.y+13*u*u);c.rotate(p.angle);
+ c.globalAlpha=1-u*u;
+ if(t<.28){
+  dot(0,0,54,'#71efff26','#eeffff',2);
+  for(let j=0;j<5;j++){
+   c.rotate(2*pi/5);
+   path([53,0,40,4,36,-3,23,1],null,'#d5ffff',2);
+   path([40,4,38,13],null,'#59dcff',1.7)
+  }
+ }
+ const count=eco?7:12;
+ for(let i=0;i<count;i++){
+  const f=(i*7%11)/11,r=53+spread*(21+f*26),w=(eco?15:12)*(1-u*.62);
+  c.save();c.rotate(i*2*pi/count);
+  c.translate(r,0);c.rotate(u*(i%2?2.1:-2.4));
+  path([0,-w,3,0,0,w,-5,4,-9,-w*.6],i%2?'#328eff':'#46deff','#123871',2.5);
+  path([0,-w,3,0,0,w,-3,1],'#dfffff','#85faff',1.2);
+  if(!eco&&i%2===0)path([-12,-w,-17,-w+4,-13,-w+6],'#aafcff');
+  c.restore()
+ }
+ c.restore()
+}
+function hullImpact(p){
+ const t=(time-p.at)/.42;
+ if(t<0||t>=1)return;
+ const u=t*(2-t);
+ c.save();c.translate(p.x,p.y);c.rotate(p.angle);
+ if(t<.53){
+  const k=1-t/.53;
+  c.globalAlpha=k;
+  path([10,0,33,-9,44,-29,45,-11,77,-17,56,0,69,13,46,9,42,26,33,9],'#ff5528','#68182b',3);
+  path([20,0,39,-5,43,-17,46,-5,64,-10,51,0,58,7,43,4,40,13,36,4],'#fff7ac','#ffb831',2);
+  star(37,0,12*k,4,'#fff')
+ }
+ c.globalAlpha=1-t*t;
+ for(let i=0;i<(eco?4:8);i++){
+  c.save();c.translate(32,0);c.rotate((i%2?1:-1)*(.26+i*.2));
+  const a=u*(30+13*(i%3)),b=a+16*(1-t);
+  path([a,-2,b+4,0,a,2,a-5,0],'#ff8928','#a12b26',1);
+  path([a,-1,b,0,a,1],'#fffac4');c.restore()
+ }
+ c.restore();
+ if(t<.48){
+  c.save();c.globalAlpha=.65*(1-t/.48);
+  for(const edge of [0,480]){
+   c.save();c.translate(edge,0);if(edge)c.scale(-1,1);
+   path([0,190,6,300,11,380,5,490,0,525],'#ff453b');
+   path([0,285,5,380,0,490],'#ffde86');c.restore()
+  }
+  c.restore()
+ }
+ c.save();c.globalAlpha=Math.min(1,(1-t)*4);
+ label('−'+p.loss,clamp(p.x+(Math.cos(p.angle)>0?-50:50),32,448),p.y-42-35*u,22,'#ff9474',4);
+ c.restore()
+}
 function renderPlayer(x,y){
  const tilt=clamp((ship.tx-x)*.002,-.22,.22);
  const powered=gear[0].level>=7;
@@ -3428,7 +3495,7 @@ function renderPlayer(x,y){
    star(x+Math.cos(a)*r,y+Math.sin(a)*r,4,4,cream)
   }
   c.restore()
- }else if(flash>0)dot(x,y,48,'#ff565644','#ff9978',3);
+ }
  for(let j of [-1,1]){
   const a=x+j*13,b=y+36,h=23+Math.sin(time*29)*5+Math.min(19,gear[2].level);
   const boosted=gear[2].level>=7;
@@ -3573,6 +3640,7 @@ function field(){
   if(e.cast&&e.cast.mirror)for(const z of e.cast.zones)drawMirror(z.mx,time);
   bar(e.x-e.size*.36,e.y+e.size*.43+6,e.size*.72,7,e.hp/e.max,e.angry?'#ff9926':'#ff6051')
  }
+ if(ship.shatter)shieldShards(ship.shatter);
  if(run.mark){
   dangerView({cast:run.mark});
   if(wave>1&&run.markHits){
@@ -3584,6 +3652,7 @@ function field(){
  playerRounds();
  for(const s of shots)if(s.kind!=='pulse'&&s.kind!=='pellet')renderShot(s);
  renderPlayer(x,y);satellites();
+ if(ship.impact)hullImpact(ship.impact);
  drawEffects();dropsView();if(warp>0)banner();else if(run.campaign)frameGauge(x,y);
  if(enemies[0]&&enemies[0].cast){callout(enemies[0]);return}
  if(notice?.life>0&&mode==='play'&&!(warp&&medal.boss)){
