@@ -1014,7 +1014,7 @@ function damage(e,raw,x,y,heavy=false,tint=fireColor.pulse){
   if(e.mirrors&&tint===fireColor.seeker)dispelMirror(e)
   if(e.weakUntil>e.age)d=Math.round(d*1.6);
   const plateBefore=e.plate;d=Math.round(breach(e,d,tint));
-  if(!d){e.blink=.06;if(!e.ping||time-e.ping>.18){e.ping=time;impact(x,y,true,gold);popup(x,y,'甲 −'+(plateBefore-e.plate),gold,15)}return}
+  if(!d){e.blink=.06;if(!e.ping||time-e.ping>.18){e.ping=time;impact(x,y,true,gold);popup(x,y,'甲 −'+Math.round(plateBefore-e.plate),gold,15)}return}
   }
  e.hp-=d;
  e.blink=.082;
